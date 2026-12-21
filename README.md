@@ -121,6 +121,7 @@ Omit the setup file. The command requests `DeepSeek-V4.1-Flash` with the benchma
 The snapshot records unavailable deployment details as `unknown`.
 The snapshot and summary mark the run with `"verified": false`.
 Use these results only for system tests.
+If a request fails, the command prints its ID and the HTTP status or error type.
 
 ## Run DeepSeek on the GPU
 

@@ -142,7 +142,11 @@ def main() -> None:
     root = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     try:
         summary = run(root / "cryptic-bench", month, clues, setup, submit)
-    except SubmissionError:
+    except SubmissionError as exc:
+        if args.api_only:
+            parser.exit(
+                1, json.dumps({"request_id": exc.request_id, "error": exc.error}) + "\n"
+            )
         parser.exit(1, copy.INTERRUPTED + "\n")
     except (OSError, CalledProcessError):
         parser.exit(1, copy.LOCAL_ERROR + "\n")
@@ -153,7 +157,9 @@ def main() -> None:
 
 
 class SubmissionError(Exception):
-    pass
+    def __init__(self, request_id: str, error: str):
+        self.request_id = request_id
+        self.error = error
 
 
 def gpu_client(setup: Deployment) -> Callable[[str, list[dict[str, str]]], Result]:
@@ -195,7 +201,7 @@ def gpu_client(setup: Deployment) -> Callable[[str, list[dict[str, str]]], Resul
             )
             response = client.getresponse()
             if response.status != 200:
-                raise HTTPException
+                raise SubmissionError(request_id, f"HTTP {response.status}")
             return completion(json.loads(response.read()))
         except (
             HTTPException,
@@ -205,7 +211,7 @@ def gpu_client(setup: Deployment) -> Callable[[str, list[dict[str, str]]], Resul
             TypeError,
             AttributeError,
         ) as exc:
-            raise SubmissionError from exc
+            raise SubmissionError(request_id, type(exc).__name__) from exc
         finally:
             client.close()
 

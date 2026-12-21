@@ -47,6 +47,7 @@ class DeepSeekTest(unittest.TestCase):
             "max_tokens": 16384,
         }
         self.setup.write_text(json.dumps(self.metadata))
+        self.status = 200
         self.requests: list[dict] = []
         self.responses: list[dict] = [
             {
@@ -84,7 +85,7 @@ class DeepSeekTest(unittest.TestCase):
                         "file": path,
                     }
                 )
-                self.send_response(200)
+                self.send_response(test.status)
                 self.end_headers()
                 self.wfile.write(json.dumps(test.responses.pop(0)).encode())
 
@@ -260,4 +261,17 @@ class DeepSeekTest(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["total"], 2)
         self.assertEqual(
             self.requests[0]["body"]["messages"][1]["content"], "Coffee shop (4)"
+        )
+
+    def test_api_only_failure_identifies_request_without_gpu_logs(self) -> None:
+        self.status = 401
+        result = self.launch("--api-only", sample=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(
+            json.loads(result.stderr),
+            {
+                "request_id": self.requests[0]["record"]["request_id"],
+                "error": "HTTP 401",
+            },
         )
