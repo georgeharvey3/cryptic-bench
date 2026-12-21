@@ -10,7 +10,7 @@ from typing import Literal, cast
 from urllib.parse import urlsplit
 
 from . import copy, sample
-from .run import Clue, Result, Setup, run
+from .run import Result, Setup, run
 
 MAX_TOKENS = 16384
 POLICY = {
@@ -115,25 +115,7 @@ def main() -> None:
         except (ValueError, OSError):
             parser.error(copy.INVALID_SETUP)
 
-    clues: tuple[Clue, ...]
-    if args.frozen is None:
-        month, clues = sample.MONTH, sample.CLUES
-    else:
-        try:
-            frozen = json.loads(args.frozen.read_text())
-            month = frozen["month"]
-            clues = tuple(Clue(**entry) for entry in frozen["clues"])
-            if (
-                frozen["approved"] is not True
-                or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", month)
-                or not clues
-                or len({c.clue_id for c in clues}) != len(clues)
-                or not all(nonempty(v) for c in clues for v in vars(c).values())
-            ):
-                raise ValueError
-        except (ValueError, TypeError, KeyError, OSError):
-            parser.error(copy.INVALID_SET)
-
+    month, clues = sample.select_clues(parser, args.frozen)
     try:
         submit = gpu_client(setup)
     except (ValueError, KeyError):

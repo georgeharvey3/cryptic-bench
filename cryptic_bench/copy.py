@@ -46,3 +46,8 @@ def settings(setup: dict) -> str:
 
 
 RUN = "RUN_DIRECTORY"
+
+REVIEW_REQUIRED = "Repeat clue review"
+INVALID_SOURCE = "Enter correction URL"
+LATE_CORRECTION = ("CLUE_ID", "URL", "CORRECTION")
+INVALID_CORRECTION = "Check clue and correction"

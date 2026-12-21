@@ -1,8 +1,11 @@
+import argparse
 import json
 import os
+from itertools import cycle
 from pathlib import Path
 
-from .run import Clue, Result, Setup, run
+from . import copy
+from .run import Clue, Result, Setup, load_frozen, run
 
 MONTH = "2026-11"
 CLUES = (
@@ -25,9 +28,24 @@ SETUP: Setup = {
 }
 
 
+def select_clues(
+    parser: argparse.ArgumentParser, frozen: Path | None
+) -> tuple[str, tuple[Clue, ...]]:
+    if frozen is None:
+        return MONTH, CLUES
+    try:
+        return load_frozen(frozen)
+    except (ValueError, TypeError, KeyError, OSError):
+        parser.error(copy.INVALID_SET)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("frozen", nargs="?", type=Path, metavar=copy.FROZEN)
+    args = parser.parse_args()
+    month, clues = select_clues(parser, args.frozen)
     root = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    responses = iter(
+    responses = cycle(
         (
             Result("ICE CREAM", 3, "stop"),
             Result("TIN-CAN", 3, "stop"),
@@ -37,8 +55,8 @@ def main() -> None:
     )
     summary = run(
         root / "cryptic-bench",
-        MONTH,
-        CLUES,
+        month,
+        clues,
         SETUP,
         lambda request_id, messages: next(responses),
     )

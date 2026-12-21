@@ -75,12 +75,18 @@ def corrected_entries(entries: list[Record], corrections: Record) -> list[Record
     for key, changes in corrections.items():
         if not isinstance(changes, dict) or changes.keys() - {
             "clue",
+            "sources",
             "solution",
             "length",
         }:
             raise ValueError(key)
         for field, value in changes.items():
-            if field == "length":
+            if field == "sources":
+                if not isinstance(value, list) or not all(
+                    isinstance(url, str) for url in value
+                ):
+                    raise ValueError(key, field)
+            elif field == "length":
                 if type(value) is not int or value <= 0:
                     raise ValueError(key, field)
             elif not isinstance(value, str) or not value.strip():
@@ -126,6 +132,7 @@ def inspect_group(url: str, source: Record, old: Record) -> Record:
         "lengths": lengths,
         "answer": re.sub(r"[\s-]+", "", "".join(parts)) if len(parts) > 1 else parts[0],
         "corrections": corrections,
+        "applied_corrections": corrections,
         "decision": old.get("decision", ""),
         "reason": old.get("reason", "").strip(),
     }
@@ -188,6 +195,9 @@ def review_month(directory: Path) -> dict[str, int]:
     collection = Collection(**json.loads((directory / "collection.json").read_text()))
     path = directory / "review.json"
     previous = json.loads(path.read_text())["items"] if path.exists() else {}
+    for item in previous.values():
+        if item.get("applied_corrections", {}) != item.get("corrections", {}):
+            item.update(decision="", reason="")
     result = review(collection, previous)
     save(path, result)
     return {key: len(result[key]) for key in ("pending", "clues", "exclusions")}
