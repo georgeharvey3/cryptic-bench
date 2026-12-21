@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import unicodedata
 from collections.abc import Callable
@@ -71,6 +72,23 @@ def save(path: Path, record: dict[str, object]) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, indent=2))
     temporary.replace(path)
+
+
+def load_frozen(path: Path) -> tuple[str, tuple[Clue, ...]]:
+    frozen = json.loads(path.read_text())
+    month = frozen["month"]
+    clues = tuple(Clue(**entry) for entry in frozen["clues"])
+    if (
+        frozen["approved"] is not True
+        or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", month)
+        or not clues
+        or len({c.clue_id for c in clues}) != len(clues)
+        or not all(
+            isinstance(v, str) and v.strip() for c in clues for v in vars(c).values()
+        )
+    ):
+        raise ValueError
+    return month, clues
 
 
 def run(

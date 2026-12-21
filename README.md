@@ -101,7 +101,7 @@ The `accessible` field links to the accessible page.
 1. Read each clue, including clues without flags. Look for references, split answers and special instructions.
 2. Check the entries in Guardian order. Compare the full answer and each word length with both pages.
    For answers without word separators, the script checks the total and each entry length. You must check the word boundaries.
-3. For extraction errors, edit `corrections` by entry ID. For example, use `{"1-across":{"clue":"Cold (3,5)","solution":"ICECREAM","length":8}}`.
+3. For extraction errors, edit `corrections` by entry ID. For example, use `{"1-across":{"clue":"Cold (3,5)","solution":"ICECREAM","length":8,"sources":["https://www.theguardian.com/crosswords/cryptic/1"]}}`.
 4. For a standalone clue, set `decision` to `keep`. Keep independent clues that other clues reference.
 5. For a dependency or a confirmed source error, set `decision` to `exclude` and give a `reason`.
 6. Save the file and run the review again. Edit only `decision`, `reason` and `corrections`. A change to the collected entries or instructions resets the affected decisions and corrections.
@@ -109,6 +109,44 @@ The `accessible` field links to the accessible page.
 Exit code 1 means that `pending` lists unresolved clues. Exit code 0 means that review is complete.
 Inspect `clues` and `exclusions`. Only the lead clue counts for a split answer.
 For identical clues and lengths, the earliest copy counts. If answers conflict, the review excludes all copies.
+
+## Freeze the monthly set
+
+Before the first attempt, list the puzzle pages, special instructions and the link to correction notices.
+
+```sh
+python3 -m cryptic_bench.freeze --month YYYY-MM --preview
+```
+
+Open each puzzle page again. Read the special instructions and the
+[Guardian correction notices](https://www.theguardian.com/theguardian/series/corrections-and-clarifications).
+Compare them with the entries and instructions in `review.json`.
+
+For each correction, edit the entry under `corrections`. List all page and notice URLs in `sources`.
+Run the review again. A change to a correction clears the decision for that clue.
+Repeat the eligibility and answer checks for each affected clue. Record each decision and run the review again.
+
+Inspect the final clue order, answers and exclusions. To approve them, run this command.
+
+```sh
+python3 -m cryptic_bench.freeze --month YYYY-MM --approve
+```
+
+Collection gaps, pending decisions, stale review data and missing correction links block approval.
+The command creates `frozen.json` beside `review.json` once. Use this file for every model.
+To run the offline sample on this set, use the following command. The simulated GPU repeats its four responses.
+
+```sh
+python3 -m cryptic_bench.sample /private/frozen.json
+```
+
+After approval, use the lead clue ID and the source URL to record each later correction.
+
+```sh
+python3 -m cryptic_bench.freeze --month YYYY-MM --late-correction "$clue_id" "$url" "$correction"
+```
+
+The command appends a record to `late-corrections.jsonl`. The frozen set and answer key stay unchanged.
 
 ## Test DeepSeek with API access only
 
@@ -132,14 +170,7 @@ If a request fails, the command prints its ID and the HTTP status or error type.
 Use the existing unmetered GPU. Keep both input files outside Git.
 Use a clean checkout so the Git revision identifies the benchmark code.
 
-1. Supply the approved set in frozen order. This example uses one synthetic clue.
-
-   ```json
-   {"month":"2026-11","approved":true,"clues":[
-     {"clue_id":"a1","text":"Coffee shop","lengths":"(4)","answer":"CAFE"}
-   ]}
-   ```
-
+1. Use the private `frozen.json` file from the approval step.
 2. Verify the deployment against the GPU and the model files. Replace each placeholder in this setup file.
 
    ```json

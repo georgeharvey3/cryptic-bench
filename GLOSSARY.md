@@ -1,5 +1,6 @@
 # Glossary
 
+- **Monthly set**. The ordered clues, clue IDs and answer key that the operator approves for one Guardian publication month. Every model uses the same frozen monthly set.
 - **Attempt**. One unaided try by one model on one frozen clue. The first generated token starts the attempt.
 - **Correct answer**. All letters in the final answer match the frozen answer key in order. The comparison ignores case and accents. `Æ` and `AE` differ.
 - **Score**. A correct answer earns one point. Each other scored result earns zero. The percentage equals 100 times the correct count divided by the frozen clue count.
