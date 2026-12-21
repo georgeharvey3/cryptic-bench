@@ -275,3 +275,121 @@ class DeepSeekTest(unittest.TestCase):
                 "error": "HTTP 401",
             },
         )
+
+    def interrupt(self) -> None:
+        self.log = self.root / "gpu.jsonl"
+        self.responses.insert(0, {})
+        self.assertEqual(self.launch("--verified").returncode, 1)
+        self.pending = self.requests[-1]["file"]
+        self.run_id = self.pending.parents[1].name
+
+    def resume(self, **event: object) -> subprocess.CompletedProcess[str]:
+        self.log.write_text(json.dumps({"request_id": self.pending.stem, **event}))
+        return self.launch(
+            "--verified", "--resume", self.run_id, "--gpu-log", str(self.log)
+        )
+
+    def test_resume_scores_logged_response_once(self) -> None:
+        self.interrupt()
+        result = self.resume(response=self.responses.pop(0))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["correct"], 1)
+        original = self.pending.read_text()
+        self.assertEqual(json.loads(original)["final_answer"], "Café!")
+        self.assertNotIn("hidden", original)
+        self.assertEqual(self.resume().stdout, result.stdout)
+        self.assertEqual(self.pending.read_text(), original)
+        self.assertEqual([r["record"]["clue_id"] for r in self.requests], ["z", "a"])
+
+    def test_retry_requires_proof_and_pauses_on_second_failure(self) -> None:
+        self.interrupt()
+        for count in (None, False, 1):
+            self.assertNotEqual(
+                self.resume(failure="not_generated", token_count=count).returncode, 0
+            )
+        self.assertEqual(len(self.requests), 1)
+        self.responses.insert(0, {})
+        self.assertEqual(
+            self.resume(failure="not_generated", token_count=0).returncode, 1
+        )
+        failed = json.loads(self.pending.read_text())
+        self.assertNotIn("score", failed)
+        self.assertEqual(failed["proof"], json.loads(self.log.read_text()))
+        retry = self.requests[1]
+        self.assertEqual(retry["record"]["retry_of"], self.pending.stem)
+        self.assertNotEqual(retry["file"], self.pending)
+        self.pending = retry["file"]
+        paused = self.resume(failure="not_generated", token_count=0)
+        self.assertEqual(paused.returncode, 1)
+        self.assertIn("paused", paused.stderr)
+        self.assertEqual(len(self.requests), 2)
+        saved = self.pending.read_text()
+        invalid = json.loads(saved)
+        self.assertNotIn("score", invalid)
+        invalid["proof"]["token_count"] = False
+        self.pending.write_text(json.dumps(invalid))
+        self.assertEqual(
+            self.launch("--verified", "--resume", self.run_id).returncode, 2
+        )
+        self.assertEqual(len(self.requests), 2)
+        self.pending.write_text(saved)
+        result = self.launch("--verified", "--resume", self.run_id)
+        self.assertEqual(json.loads(result.stdout)["correct"], 1)
+        self.assertEqual(self.requests[2]["record"]["retry_of"], self.pending.stem)
+        self.assertEqual(
+            self.launch("--verified", "--resume", self.run_id).stdout, result.stdout
+        )
+        self.assertEqual(len(self.requests), 4)
+
+    def test_generated_and_unknown_failures_consume_attempt(self) -> None:
+        self.interrupt()
+        self.responses[0] = {}
+        self.assertEqual(self.resume(failure="generated", token_count=3).returncode, 1)
+        first = json.loads(self.pending.read_text())
+        self.assertEqual((first["score"], first["token_count"]), (0, 3))
+        self.pending = self.requests[1]["file"]
+        result = self.resume(failure="unknown", token_count=None)
+        self.assertEqual(json.loads(result.stdout)["correct"], 0)
+        last = json.loads(self.pending.read_text())
+        self.assertEqual(last["generation_status"], "unknown")
+        self.assertIsNone(last["token_count"])
+        self.assertEqual(last["score"], 0)
+        self.assertEqual(len(self.requests), 2)
+
+    def test_snapshot_mismatch_preserves_pending_request(self) -> None:
+        self.interrupt()
+        original = self.pending.read_bytes()
+        self.setup.write_text(json.dumps({**self.metadata, "gpu": "H200"}))
+        self.assertEqual(self.resume(response=self.responses[0]).returncode, 2)
+        self.setup.write_text(
+            json.dumps({**self.metadata, "defaults": {"top_k": False}})
+        )
+        self.assertEqual(self.resume(response=self.responses[0]).returncode, 2)
+        self.setup.write_text(json.dumps(self.metadata))
+        frozen = self.frozen.read_text()
+        self.frozen.write_text(frozen.replace("CAFE", "TEAS"))
+        self.assertEqual(self.resume(response=self.responses[0]).returncode, 2)
+        self.assertEqual(self.pending.read_bytes(), original)
+        self.assertEqual(len(self.requests), 1)
+        self.frozen.write_text(frozen)
+        self.assertEqual(self.resume(response=self.responses.pop(0)).returncode, 0)
+
+    def test_missing_or_conflicting_events_leave_request_pending(self) -> None:
+        self.interrupt()
+        original = self.pending.read_bytes()
+        failure = {
+            "request_id": self.pending.stem,
+            "failure": "not_generated",
+            "token_count": 0,
+        }
+        for events in (
+            [{"request_id": "other"}],
+            [failure, {"request_id": self.pending.stem, "response": self.responses[0]}],
+        ):
+            self.log.write_text("\n".join(map(json.dumps, events)))
+            result = self.launch(
+                "--verified", "--resume", self.run_id, "--gpu-log", str(self.log)
+            )
+            self.assertIn("GPU log", result.stderr)
+            self.assertEqual(self.pending.read_bytes(), original)
+        self.assertEqual(len(self.requests), 1)

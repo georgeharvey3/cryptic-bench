@@ -206,8 +206,37 @@ Use a clean checkout so the Git revision identifies the benchmark code.
    ```
 
 The command uses the same private directory structure as the sample.
-Each invocation starts a new run. No separate time limit applies.
-If a request stops without a result, find its ID in the GPU logs before any further action.
+Without `--resume`, each invocation starts a new run. No separate time limit applies.
+
+### Resume an interrupted run
+
+1. Find the run ID in the private `runs/` directory. In `requests/`, find the record without `end_time`.
+2. Find its `request_id` in the GPU logs. Wait for the request to finish.
+3. Export one final event per request to a private JSON Lines file. Use the matching format below.
+
+```jsonl
+{"request_id":"a","response":{"choices":[{"message":{"content":"CAT"},"finish_reason":"stop"}],"usage":{"completion_tokens":1}}}
+{"request_id":"b","failure":"not_generated","token_count":0}
+{"request_id":"c","failure":"generated","token_count":12}
+{"request_id":"d","failure":"unknown","token_count":null}
+```
+
+Use the actual request ID and the original chat completion for a response.
+Only use `not_generated` with GPU evidence of zero generated tokens.
+For a failed request with an unknown generation status, use `unknown`.
+For an unknown token count, use `null`. A missing log entry leaves the request pending.
+
+Verify the GPU setup again. Use the original code revision, setup and frozen set.
+If any value differs, restore it or start a separate run.
+
+```sh
+python3 -m cryptic_bench.deepseek /private/frozen.json /private/setup.json --verified \
+  --resume "$run_id" --gpu-log /private/gpu.jsonl
+```
+
+The command scores a recovered response once. Only a proven zero-token failure permits a retry.
+Other failures score zero. After a second zero-token failure on the same clue, the run pauses.
+Check the GPU before you resume. If no request is pending, omit `--gpu-log`.
 
 ## Publish a monthly report
 
