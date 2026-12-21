@@ -15,7 +15,7 @@ The set includes all independent clues from the standard Cryptic series.
   Keep independent clues that other clues reference.
 - For split answers, count only the lead clue. Join entries in Guardian order and use all published word lengths.
 - Check entry lengths and full answers against the standard and accessible pages. Fix extraction errors.
-  Exclude a clue if the source has a missing or inconsistent answer or length.
+  If an answer or length is missing or inconsistent in the source, exclude that clue.
 - For duplicates, compare clue text and lengths across the month. Ignore extra whitespace.
   If answers agree, keep the earliest copy. If answers conflict, exclude all copies.
   Count different clues with the same answer separately.
@@ -56,7 +56,7 @@ After an interruption, the operator recovers any result from the GPU logs and sc
 Only proof of zero generated tokens permits a retry. That failed request has no score.
 Repeated failures pause the run.
 
-A failed request scores zero if generation started or the generation status is unknown.
+If generation started or the generation status is unknown, a failed request scores zero.
 Refusals, empty answers and token limits without a final answer also score zero.
 
 ## Scoring

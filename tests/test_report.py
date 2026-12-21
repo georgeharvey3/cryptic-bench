@@ -25,20 +25,20 @@ class ReportTest(unittest.TestCase):
         for i, score in enumerate(scores):
             clue = Clue(f"private-id-{i}", "private clue", "(6)", "SECRET")
             clues.append({**vars(clue), "messages": messages(clue)})
-            record = dict(
-                run_id=model,
-                model=model,
-                clue_id=clue.clue_id,
-                final_answer="private response",
-                score=score,
-            )
+            record = {
+                "run_id": model,
+                "model": model,
+                "clue_id": clue.clue_id,
+                "final_answer": "private response",
+                "score": score,
+            }
             (requests / f"{i}.json").write_text(json.dumps(record))
-        snapshot = dict(
-            run_id=model,
-            month=month,
-            clues=clues,
-            setup=dict(SETUP, model=model, gpu="private hardware"),
-        )
+        snapshot = {
+            "run_id": model,
+            "month": month,
+            "clues": clues,
+            "setup": dict(SETUP, model=model, gpu="private hardware"),
+        }
         (directory / "snapshot.json").write_text(json.dumps(snapshot))
         return directory
 
@@ -101,8 +101,10 @@ class ReportTest(unittest.TestCase):
             "accents",
             "Æ",
             "100 ×",
-            "Each score covers one unaided attempt per clue. Months differ in "
-            "difficulty. Prior exposure to published clues is unknown.",
+            (
+                "Each score covers one unaided attempt per clue. Months differ in "
+                "difficulty. Prior exposure to published clues is unknown."
+            ),
         ):
             self.assertIn(detail, page)
 

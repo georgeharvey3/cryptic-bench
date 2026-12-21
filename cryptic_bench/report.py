@@ -33,6 +33,15 @@ def result(directory: Path, snapshot: dict) -> str:
     return copy.progress(model, len(scores), len(ids))
 
 
+def validate_settings(setup: dict) -> None:
+    for field in ("model", "revision", "quantization"):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/+(): -]*", setup[field]):
+            raise ValueError(copy.INVALID_SETTINGS)
+    for field in ("reasoning_effort", "max_tokens", "temperature", "top_p"):
+        if type(setup[field]) not in (int, float):
+            raise ValueError(copy.INVALID_SETTINGS)
+
+
 def publish(root: Path, runs: list[Path]) -> Path:
     snapshots = [json.loads((run / "snapshot.json").read_text()) for run in runs]
     first = snapshots[0]
@@ -46,12 +55,7 @@ def publish(root: Path, runs: list[Path]) -> Path:
     rows = {}
     for run, snapshot in zip(runs, snapshots):
         setup = snapshot["setup"]
-        for field in ("model", "revision", "quantization"):
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/+(): -]*", setup[field]):
-                raise ValueError(copy.INVALID_SETTINGS)
-        for field in ("reasoning_effort", "max_tokens", "temperature", "top_p"):
-            if type(setup[field]) not in (int, float):
-                raise ValueError(copy.INVALID_SETTINGS)
+        validate_settings(setup)
         model = setup["model"]
         if (
             snapshot["month"] != month
@@ -62,12 +66,10 @@ def publish(root: Path, runs: list[Path]) -> Path:
         rows[model] = result(run, snapshot)
     page = root / "reports" / f"{month}.md"
     readme = root / "README.md"
-    index = readme.read_text()
+    original = readme.read_text()
     link = copy.report_link(month)
-    if link not in index:
-        if index.count(copy.MARKER) != 1:
-            raise ValueError(copy.INVALID_INDEX)
-        index = index.replace(copy.MARKER, copy.MARKER + "\n" + link)
+    if original.count(copy.MARKER) != 1:
+        raise ValueError(copy.INVALID_INDEX)
     page.parent.mkdir(exist_ok=True)
     template = Path(__file__).with_suffix(".md").read_text()
     page.write_text(
@@ -78,7 +80,8 @@ def publish(root: Path, runs: list[Path]) -> Path:
             settings="\n\n".join(copy.settings(s["setup"]) for s in snapshots),
         )
     )
-    readme.write_text(index)
+    if link not in original:
+        readme.write_text(original.replace(copy.MARKER, copy.MARKER + "\n" + link))
     return page
 
 
