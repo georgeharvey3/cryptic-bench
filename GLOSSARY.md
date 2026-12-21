@@ -6,3 +6,5 @@
 - **Run snapshot**. A private record of the run ID, ordered monthly set, answer key, exact prompts, code revision and setup before the first request.
 - **Request history**. The private records of all requests in a run. Each record starts before submission and includes the result and score when available.
 - **Standalone clue**. A clue that you can solve from its text and published word lengths alone. It needs no other clue, answer, grid or separate instructions.
+- **Public report**. A Markdown file for one Guardian publication month. It shows the method and each model’s progress or final score. Individual clue data, answers and model responses stay private.
+- **Incomplete run**. A run in which at least one frozen clue has no score. A score of zero counts toward progress.
