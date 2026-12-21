@@ -11,7 +11,7 @@ def result(directory: Path, snapshot: dict) -> str:
     model = snapshot["setup"]["model"]
     ids = {clue["clue_id"] for clue in snapshot["clues"]}
     if not ids or len(ids) != len(snapshot["clues"]):
-        raise ValueError(copy.INVALID_SET)
+        raise ValueError(copy.INVALID_REPORT_SET)
     scores: dict[str, int] = {}
     for path in (directory / "requests").glob("*.json"):
         record = json.loads(path.read_text())
@@ -51,7 +51,7 @@ def publish(root: Path, runs: list[Path]) -> Path:
     for item in first["clues"]:
         clue = Clue(item["clue_id"], item["text"], item["lengths"], item["answer"])
         if item["messages"] != messages(clue):
-            raise ValueError(copy.INVALID_SET)
+            raise ValueError(copy.INVALID_REPORT_SET)
     rows = {}
     for run, snapshot in zip(runs, snapshots):
         setup = snapshot["setup"]
@@ -62,7 +62,7 @@ def publish(root: Path, runs: list[Path]) -> Path:
             or snapshot["clues"] != first["clues"]
             or model in rows
         ):
-            raise ValueError(copy.INVALID_SET)
+            raise ValueError(copy.INVALID_REPORT_SET)
         rows[model] = result(run, snapshot)
     page = root / "reports" / f"{month}.md"
     readme = root / "README.md"

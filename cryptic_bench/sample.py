@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .run import Clue, Result, Setup, run
 
+MONTH = "2026-11"
 CLUES = (
     Clue("a1", "Frozen dessert from cream and ice (3,5)", "(3,5)", "ICE CREAM"),
     Clue("d2", "Small car made from a tin and a can", "(3-3)", "TIN-CAN"),
@@ -36,7 +37,7 @@ def main() -> None:
     )
     summary = run(
         root / "cryptic-bench",
-        "2026-11",
+        MONTH,
         CLUES,
         SETUP,
         lambda request_id, messages: next(responses),
