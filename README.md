@@ -56,3 +56,20 @@ python3 -m unittest
 ```
 
 The tests use synthetic pages and make no Guardian requests.
+
+## Run the offline sample
+
+From the repository root, run the sample with Python 3.12 and Git.
+
+```sh
+python3 -m cryptic_bench.sample
+```
+
+The simulated GPU returns fixed answers for four synthetic clues.
+The command prints a new run ID and the score of 2 out of 4 (50%).
+Each run has a private directory at `~/.local/share/cryptic-bench/runs/<run_id>/`.
+If you set `XDG_DATA_HOME`, it replaces `~/.local/share`.
+
+The file `snapshot.json` contains the frozen clues, answers, prompts, Git revision and setup.
+The directory `requests/` contains one JSON file per request.
+Keep both outside Git.
