@@ -1,0 +1,3 @@
+MONTH = "YYYY-MM"
+PAGE = ("URL", "FILE")
+DECISION = ("DATE", "REASON")
