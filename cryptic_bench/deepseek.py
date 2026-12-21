@@ -10,7 +10,7 @@ from typing import Literal, cast
 from urllib.parse import urlsplit
 
 from . import copy, sample
-from .run import Paused, Result, Setup, proves_zero, run
+from .run import MAX_CONCURRENCY, Paused, Result, Setup, proves_zero, run
 
 MAX_TOKENS = 16384
 POLICY = {
@@ -90,9 +90,12 @@ def main() -> None:
     mode.add_argument("--api-only", action="store_true")
     parser.add_argument("--resume")
     parser.add_argument("--gpu-log", type=Path)
+    parser.add_argument("--concurrency", type=int, default=8, metavar=copy.COUNT)
     args = parser.parse_args()
     if args.gpu_log and args.resume is None:
         parser.error(copy.INVALID_RESUME)
+    if not 1 <= args.concurrency <= MAX_CONCURRENCY:
+        parser.error(copy.INVALID_CONCURRENCY)
     if args.api_only:
         if args.setup is not None:
             parser.error(copy.API_USAGE)
@@ -135,6 +138,7 @@ def main() -> None:
             submit,
             resume=args.resume,
             recover=lambda rid: logged_result(args.gpu_log, rid),
+            concurrency=args.concurrency,
         )
     except InvalidLog:
         parser.error(copy.INVALID_LOG)

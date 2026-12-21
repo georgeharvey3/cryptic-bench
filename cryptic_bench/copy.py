@@ -92,3 +92,7 @@ def techniques_section(table: str) -> str:
         "Accuracy and 95% Wilson interval for each technique. "
         f"{NO_VALUE} marks an incomplete run or no clues.\n\n" + table + "\n\n"
     )
+
+
+INVALID_CONCURRENCY = "Use a concurrency from 1 to 9"
+COUNT = "N"

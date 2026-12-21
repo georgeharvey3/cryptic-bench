@@ -98,8 +98,10 @@ class DeepSeekTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def launch(
-        self, *flags: str, sample: bool = False
+        self, *flags: str, sample: bool = False, concurrency: str | None = "1"
     ) -> subprocess.CompletedProcess[str]:
+        # One request at a time keeps the order of the fake GPU responses fixed.
+        limit = ["--concurrency", concurrency] if concurrency else []
         return subprocess.run(
             [
                 sys.executable,
@@ -107,6 +109,7 @@ class DeepSeekTest(unittest.TestCase):
                 "cryptic_bench.deepseek",
                 *([] if sample else [self.frozen, self.setup]),
                 *flags,
+                *limit,
             ],
             env={
                 **os.environ,
@@ -301,31 +304,35 @@ class DeepSeekTest(unittest.TestCase):
         self.assertEqual(self.pending.read_text(), original)
         self.assertEqual([r["record"]["clue_id"] for r in self.requests], ["z", "a"])
 
-    def test_retry_requires_proof_and_pauses_on_second_failure(self) -> None:
+    def test_proven_failure_pauses_and_the_next_resume_retries(self) -> None:
         self.interrupt()
         for count in (None, False, 1):
             self.assertNotEqual(
                 self.resume(failure="not_generated", token_count=count).returncode, 0
             )
         self.assertEqual(len(self.requests), 1)
-        self.responses.insert(0, {})
-        self.assertEqual(
-            self.resume(failure="not_generated", token_count=0).returncode, 1
-        )
+        paused = self.resume(failure="not_generated", token_count=0)
+        self.assertEqual(paused.returncode, 1)
+        self.assertIn("paused", paused.stderr)
+        self.assertEqual(len(self.requests), 1)
         failed = json.loads(self.pending.read_text())
         self.assertNotIn("score", failed)
         self.assertEqual(failed["proof"], json.loads(self.log.read_text()))
+
+        self.responses.insert(0, {})
+        self.assertEqual(
+            self.launch("--verified", "--resume", self.run_id).returncode, 1
+        )
         retry = self.requests[1]
         self.assertEqual(retry["record"]["retry_of"], self.pending.stem)
         self.assertNotEqual(retry["file"], self.pending)
         self.pending = retry["file"]
         paused = self.resume(failure="not_generated", token_count=0)
-        self.assertEqual(paused.returncode, 1)
         self.assertIn("paused", paused.stderr)
         self.assertEqual(len(self.requests), 2)
+
         saved = self.pending.read_text()
         invalid = json.loads(saved)
-        self.assertNotIn("score", invalid)
         invalid["proof"]["token_count"] = False
         self.pending.write_text(json.dumps(invalid))
         self.assertEqual(
@@ -340,6 +347,19 @@ class DeepSeekTest(unittest.TestCase):
             self.launch("--verified", "--resume", self.run_id).stdout, result.stdout
         )
         self.assertEqual(len(self.requests), 4)
+
+    def test_concurrency_outside_one_to_nine_is_refused(self) -> None:
+        for value in ("0", "10"):
+            result = self.launch("--verified", concurrency=value)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("1 to 9", result.stderr)
+        self.assertEqual(self.requests, [])
+
+    def test_default_concurrency_runs_every_clue(self) -> None:
+        result = self.launch("--verified", concurrency=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["total"], 2)
+        self.assertEqual(len(self.requests), 2)
 
     def test_generated_and_unknown_failures_consume_attempt(self) -> None:
         self.interrupt()

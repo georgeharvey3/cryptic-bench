@@ -207,11 +207,14 @@ Use a clean checkout so the Git revision identifies the benchmark code.
 
 The command uses the same private directory structure as the sample.
 Without `--resume`, each invocation starts a new run. No separate time limit applies.
+The run sends up to 8 requests at the same time. To change this, add `--concurrency N` with a value from 1 to 9.
+The shared GPU node allows fewer than 10 concurrent requests.
 
 ### Resume an interrupted run
 
-1. Find the run ID in the private `runs/` directory. In `requests/`, find the record without `end_time`.
-2. Find its `request_id` in the GPU logs. Wait for the request to finish.
+1. Find the run ID in the private `runs/` directory. In `requests/`, find each record without `end_time`.
+   An interruption can leave up to the concurrency limit of these records.
+2. Find each `request_id` in the GPU logs. Wait for each request to finish.
 3. Export one final event per request to a private JSON Lines file. Use the matching format below.
 
 ```jsonl
@@ -235,8 +238,8 @@ python3 -m cryptic_bench.deepseek /private/frozen.json /private/setup.json --ver
 ```
 
 The command scores a recovered response once. Only a proven zero-token failure permits a retry.
-Other failures score zero. After a second zero-token failure on the same clue, the run pauses.
-Check the GPU before you resume. If no request is pending, omit `--gpu-log`.
+Other failures score zero. If the log proves a zero-token failure, the command saves the proof and pauses.
+Check the GPU, then resume again to retry the failed clues. If no request is pending, omit `--gpu-log`.
 
 ## Assign techniques
 
