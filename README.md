@@ -105,3 +105,71 @@ The `accessible` field links to the accessible page.
 Exit code 1 means that `pending` lists unresolved clues. Exit code 0 means that review is complete.
 Inspect `clues` and `exclusions`. Only the lead clue counts for a split answer.
 For identical clues and lengths, the earliest copy counts. If answers conflict, the review excludes all copies.
+
+## Test DeepSeek with API access only
+
+Export `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY` from your trusted local file.
+Run this command to send the four synthetic sample clues to the live deployment.
+
+```sh
+. ./.env
+python3 -m cryptic_bench.deepseek --api-only
+```
+
+To test an approved set, append the path to its frozen JSON file.
+Omit the setup file. The command requests `DeepSeek-V4.1-Flash` with the benchmark settings.
+The snapshot records unavailable deployment details as `unknown`.
+The snapshot and summary mark the run with `"verified": false`.
+Use these results only for system tests.
+If a request fails, the command prints its ID and the HTTP status or error type.
+
+## Run DeepSeek on the GPU
+
+Use the existing unmetered GPU. Keep both input files outside Git.
+Use a clean checkout so the Git revision identifies the benchmark code.
+
+1. Supply the approved set in frozen order. This example uses one synthetic clue.
+
+   ```json
+   {"month":"2026-11","approved":true,"clues":[
+     {"clue_id":"a1","text":"Coffee shop","lengths":"(4)","answer":"CAFE"}
+   ]}
+   ```
+
+2. Verify the deployment against the GPU and the model files. Replace each placeholder in this setup file.
+
+   ```json
+   {
+     "model": "DeepSeek-V4.1-Flash",
+     "served_model": "<deployment ID>",
+     "revision": "<exact model revision>",
+     "sha256": {"<model file>": "<64 hexadecimal digits>"},
+     "engine": "<engine name>",
+     "engine_version": "<exact version>",
+     "gpu": "<GPU type>",
+     "quantization": "<format>",
+     "reasoning_effort": 75,
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "max_tokens": 16384,
+     "defaults": {}
+   }
+   ```
+
+3. Include every model file in `sha256`. Record all other effective generation settings in `defaults`.
+   The snapshot retains these defaults. The request uses the deployment defaults for those settings.
+4. Verify that the server maps `high` to 75/100 and counts reasoning and final tokens together.
+   Verify that it separates reasoning from final content and logs `X-Request-Id`.
+   Disable tools, external aids and automatic retries.
+5. Export `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY` from your trusted local file.
+   The command appends `/chat/completions` to the base URL.
+6. Only after verification, start the run.
+
+   ```sh
+   . ./.env
+   python3 -m cryptic_bench.deepseek /private/frozen.json /private/setup.json --verified
+   ```
+
+The command uses the same private directory structure as the sample.
+Each invocation starts a new run. No separate time limit applies.
+If a request stops without a result, find its ID in the GPU logs before any further action.
