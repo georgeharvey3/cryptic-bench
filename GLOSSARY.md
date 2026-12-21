@@ -9,3 +9,5 @@
 - **Standalone clue**. A clue that you can solve from its text and published word lengths alone. It needs no other clue, answer, grid or separate instructions.
 - **Public report**. A Markdown file for one Guardian publication month. It shows the method and each model’s progress or final score. Individual clue data, answers and model responses stay private.
 - **Incomplete run**. A run in which at least one frozen clue has no score. A score of zero counts toward progress.
+- **Technique**. One wordplay method from the fixed taxonomy, for example `anagram` or `hidden word`. The value `other` covers a method outside the taxonomy.
+- **Technique list**. The techniques of one frozen clue and the source of each technique. After review, the operator can replace the list.

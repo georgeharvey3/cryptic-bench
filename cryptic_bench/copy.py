@@ -55,3 +55,40 @@ INVALID_CORRECTION = "Check clue and correction"
 INVALID_RESUME = "Check run ID, snapshot and request history"
 INVALID_LOG = "Check GPU log for the pending request"
 PAUSED = "Run paused after repeated zero-token failures"
+
+CALIBRATION_SAMPLE = "Fewer than 100 blogged clues for labeller calibration"
+MODEL = "MODEL"
+
+
+def labeller_failed(detail: str) -> str:
+    return f"Claude labeller failed: {detail}"
+
+
+TECHNIQUES = "TECHNIQUES_JSON"
+INVALID_TECHNIQUES = "Review techniques for the frozen set"
+NO_VALUE = "—"
+
+
+def technique_header(models: list[str]) -> str:
+    return (
+        "| Technique | Clues | "
+        + " | ".join(models)
+        + " |\n| --- | --- |"
+        + " --- |" * len(models)
+    )
+
+
+def technique_row(name: str, clues: int, cells: list[str]) -> str:
+    return f"| {name} | {clues} | " + " | ".join(cells) + " |"
+
+
+def accuracy(share: float, low: float, high: float) -> str:
+    return f"{100 * share:.1f}% ({100 * low:.1f}–{100 * high:.1f})"
+
+
+def techniques_section(table: str) -> str:
+    return (
+        "## Techniques\n\n"
+        "Accuracy and 95% Wilson interval for each technique. "
+        f"{NO_VALUE} marks an incomplete run or no clues.\n\n" + table + "\n\n"
+    )
