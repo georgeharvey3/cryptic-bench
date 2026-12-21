@@ -6,10 +6,10 @@ from collections.abc import Callable
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from subprocess import CalledProcessError
-from typing import cast
+from typing import Literal, cast
 from urllib.parse import urlsplit
 
-from . import copy
+from . import copy, sample
 from .run import Clue, Result, Setup, run
 
 MAX_TOKENS = 16384
@@ -24,9 +24,9 @@ POLICY = {
 
 class Deployment(Setup):
     engine_version: str
-    sha256: dict[str, str]
+    sha256: dict[str, str] | Literal["unknown"]
     served_model: str
-    defaults: dict[str, object]
+    defaults: dict[str, object] | Literal["unknown"]
     verified: bool
 
 
@@ -83,29 +83,56 @@ def deployment(path: Path) -> Deployment:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("frozen", type=Path, metavar=copy.FROZEN)
-    parser.add_argument("setup", type=Path, metavar=copy.SETUP)
-    parser.add_argument("--verified", action="store_true", required=True)
+    parser.add_argument("frozen", type=Path, nargs="?", metavar=copy.FROZEN)
+    parser.add_argument("setup", type=Path, nargs="?", metavar=copy.SETUP)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--verified", action="store_true")
+    mode.add_argument("--api-only", action="store_true")
     args = parser.parse_args()
-    try:
-        setup = deployment(args.setup)
-    except (ValueError, OSError):
-        parser.error(copy.INVALID_SETUP)
+    if args.api_only:
+        if args.setup is not None:
+            parser.error(copy.API_USAGE)
+        setup = cast(
+            Deployment,
+            {
+                **POLICY,
+                "served_model": POLICY["model"],
+                "verified": False,
+                "engine": "unknown",
+                "engine_version": "unknown",
+                "gpu": "unknown",
+                "revision": "unknown",
+                "quantization": "unknown",
+                "sha256": "unknown",
+                "defaults": "unknown",
+            },
+        )
+    else:
+        if args.setup is None:
+            parser.error(copy.INVALID_SETUP)
+        try:
+            setup = deployment(args.setup)
+        except (ValueError, OSError):
+            parser.error(copy.INVALID_SETUP)
 
-    try:
-        frozen = json.loads(args.frozen.read_text())
-        month = frozen["month"]
-        clues = tuple(Clue(**entry) for entry in frozen["clues"])
-        if (
-            frozen["approved"] is not True
-            or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", month)
-            or not clues
-            or len({c.clue_id for c in clues}) != len(clues)
-            or not all(nonempty(v) for c in clues for v in vars(c).values())
-        ):
-            raise ValueError
-    except (ValueError, TypeError, KeyError, OSError):
-        parser.error(copy.INVALID_SET)
+    clues: tuple[Clue, ...]
+    if args.frozen is None:
+        month, clues = sample.MONTH, sample.CLUES
+    else:
+        try:
+            frozen = json.loads(args.frozen.read_text())
+            month = frozen["month"]
+            clues = tuple(Clue(**entry) for entry in frozen["clues"])
+            if (
+                frozen["approved"] is not True
+                or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", month)
+                or not clues
+                or len({c.clue_id for c in clues}) != len(clues)
+                or not all(nonempty(v) for c in clues for v in vars(c).values())
+            ):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, OSError):
+            parser.error(copy.INVALID_SET)
 
     try:
         submit = gpu_client(setup)
@@ -119,7 +146,10 @@ def main() -> None:
         parser.exit(1, copy.INTERRUPTED + "\n")
     except (OSError, CalledProcessError):
         parser.exit(1, copy.LOCAL_ERROR + "\n")
-    print(json.dumps(summary))
+    if args.api_only:
+        print(json.dumps({**summary, "verified": False}))
+    else:
+        print(json.dumps(summary))
 
 
 class SubmissionError(Exception):

@@ -96,14 +96,15 @@ class DeepSeekTest(unittest.TestCase):
         Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.shutdown)
 
-    def launch(self, *flags: str) -> subprocess.CompletedProcess[str]:
+    def launch(
+        self, *flags: str, sample: bool = False
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
                 sys.executable,
                 "-m",
                 "cryptic_bench.deepseek",
-                self.frozen,
-                self.setup,
+                *([] if sample else [self.frozen, self.setup]),
                 *flags,
             ],
             env={
@@ -223,3 +224,40 @@ class DeepSeekTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(len(self.requests), 1)
         self.assertNotIn("score", json.loads(self.requests[0]["file"].read_text()))
+
+    def test_api_only_runs_synthetic_clues_without_setup(self) -> None:
+        self.responses *= 2
+        self.setup.unlink()
+        self.frozen.unlink()
+        result = self.launch("--api-only", sample=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIs(json.loads(result.stdout)["verified"], False)
+        self.assertEqual(len(self.requests), 4)
+        setup = self.requests[0]["snapshot"]["setup"]
+        self.assertIs(setup["verified"], False)
+        for field in (
+            "revision",
+            "engine",
+            "engine_version",
+            "gpu",
+            "quantization",
+            "sha256",
+            "defaults",
+        ):
+            self.assertEqual(setup[field], "unknown")
+        for request in self.requests:
+            self.assertEqual(request["body"]["model"], "DeepSeek-V4.1-Flash")
+            self.assertEqual(request["body"]["max_tokens"], 16384)
+
+    def test_api_only_cannot_claim_verification(self) -> None:
+        self.assertEqual(self.launch("--verified", "--api-only").returncode, 2)
+        self.assertEqual(self.launch("--verified", sample=True).returncode, 2)
+        self.assertFalse(self.requests)
+
+    def test_api_only_accepts_an_approved_set(self) -> None:
+        result = self.launch("--api-only", str(self.frozen), sample=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["total"], 2)
+        self.assertEqual(
+            self.requests[0]["body"]["messages"][1]["content"], "Coffee shop (4)"
+        )

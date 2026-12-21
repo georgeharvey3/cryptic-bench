@@ -106,6 +106,22 @@ Exit code 1 means that `pending` lists unresolved clues. Exit code 0 means that 
 Inspect `clues` and `exclusions`. Only the lead clue counts for a split answer.
 For identical clues and lengths, the earliest copy counts. If answers conflict, the review excludes all copies.
 
+## Test DeepSeek with API access only
+
+Export `OPENAI_COMPATIBLE_API_BASE` and `OPENAI_COMPATIBLE_API_KEY` from your trusted local file.
+Run this command to send the four synthetic sample clues to the live deployment.
+
+```sh
+. ./.env
+python3 -m cryptic_bench.deepseek --api-only
+```
+
+To test an approved set, append the path to its frozen JSON file.
+Omit the setup file. The command requests `DeepSeek-V4.1-Flash` with the benchmark settings.
+The snapshot records unavailable deployment details as `unknown`.
+The snapshot and summary mark the run with `"verified": false`.
+Use these results only for system tests.
+
 ## Run DeepSeek on the GPU
 
 Use the existing unmetered GPU. Keep both input files outside Git.
