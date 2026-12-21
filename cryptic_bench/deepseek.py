@@ -1,0 +1,211 @@
+import argparse
+import json
+import os
+import re
+from collections.abc import Callable
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from pathlib import Path
+from subprocess import CalledProcessError
+from typing import cast
+from urllib.parse import urlsplit
+
+from . import copy
+from .run import Clue, Result, Setup, run
+
+MAX_TOKENS = 16384
+POLICY = {
+    "model": "DeepSeek-V4.1-Flash",
+    "reasoning_effort": 75,
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "max_tokens": MAX_TOKENS,
+}
+
+
+class Deployment(Setup):
+    engine_version: str
+    sha256: dict[str, str]
+    served_model: str
+    defaults: dict[str, object]
+    verified: bool
+
+
+def nonempty(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def deployment(path: Path) -> Deployment:
+    data = json.loads(path.read_text())
+    fields = {
+        "revision",
+        "engine",
+        "engine_version",
+        "gpu",
+        "quantization",
+        "served_model",
+    }
+    if not isinstance(data, dict) or data.keys() != fields | POLICY.keys() | {
+        "sha256",
+        "defaults",
+    }:
+        raise ValueError
+    hashes = data["sha256"]
+    defaults = data["defaults"]
+    if (
+        not all(
+            nonempty(data[field]) and not data[field].strip().startswith("<")
+            for field in fields
+        )
+        or data["revision"].strip().lower() in {"latest", "main", "master", "unknown"}
+        or data["engine_version"].strip().lower() in {"latest", "unknown"}
+        or any(data[k] != v or isinstance(data[k], bool) for k, v in POLICY.items())
+        or not isinstance(hashes, dict)
+        or not hashes
+        or not all(
+            nonempty(k)
+            and not k.startswith("<")
+            and isinstance(v, str)
+            and re.fullmatch("[0-9a-fA-F]{64}", v)
+            for k, v in hashes.items()
+        )
+        or not isinstance(defaults, dict)
+        or defaults.get("best_of", 1) != 1
+        or defaults.keys()
+        & (
+            POLICY.keys()
+            | {"max_completion_tokens", "tools", "messages", "n", "stream"}
+        )
+    ):
+        raise ValueError
+    data["verified"] = True
+    return cast(Deployment, data)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("frozen", type=Path, metavar=copy.FROZEN)
+    parser.add_argument("setup", type=Path, metavar=copy.SETUP)
+    parser.add_argument("--verified", action="store_true", required=True)
+    args = parser.parse_args()
+    try:
+        setup = deployment(args.setup)
+    except (ValueError, OSError):
+        parser.error(copy.INVALID_SETUP)
+
+    try:
+        frozen = json.loads(args.frozen.read_text())
+        month = frozen["month"]
+        clues = tuple(Clue(**entry) for entry in frozen["clues"])
+        if (
+            frozen["approved"] is not True
+            or not re.fullmatch(r"\d{4}-(0[1-9]|1[012])", month)
+            or not clues
+            or len({c.clue_id for c in clues}) != len(clues)
+            or not all(nonempty(v) for c in clues for v in vars(c).values())
+        ):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, OSError):
+        parser.error(copy.INVALID_SET)
+
+    try:
+        submit = gpu_client(setup)
+    except (ValueError, KeyError):
+        parser.error(copy.INVALID_ENDPOINT)
+
+    root = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    try:
+        summary = run(root / "cryptic-bench", month, clues, setup, submit)
+    except SubmissionError:
+        parser.exit(1, copy.INTERRUPTED + "\n")
+    except (OSError, CalledProcessError):
+        parser.exit(1, copy.LOCAL_ERROR + "\n")
+    print(json.dumps(summary))
+
+
+class SubmissionError(Exception):
+    pass
+
+
+def gpu_client(setup: Deployment) -> Callable[[str, list[dict[str, str]]], Result]:
+    base = urlsplit(os.environ["OPENAI_COMPATIBLE_API_BASE"])
+    key = os.environ["OPENAI_COMPATIBLE_API_KEY"].strip()
+    if (
+        not key
+        or not base.hostname
+        or base.username is not None
+        or base.query
+        or base.fragment
+    ):
+        raise ValueError
+    connection = {"http": HTTPConnection, "https": HTTPSConnection}[base.scheme]
+    host, port = base.hostname, base.port
+
+    def submit(request_id: str, messages: list[dict[str, str]]) -> Result:
+        body = json.dumps(
+            {
+                "model": setup["served_model"],
+                "messages": messages,
+                "reasoning_effort": "high",
+                "temperature": setup["temperature"],
+                "top_p": setup["top_p"],
+                "max_tokens": setup["max_tokens"],
+            }
+        )
+        client = connection(host, port, timeout=None)
+        try:
+            client.request(
+                "POST",
+                base.path.rstrip("/") + "/chat/completions",
+                body,
+                {
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                    "X-Request-Id": request_id,
+                },
+            )
+            response = client.getresponse()
+            if response.status != 200:
+                raise HTTPException
+            return completion(json.loads(response.read()))
+        except (
+            HTTPException,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            raise SubmissionError from exc
+        finally:
+            client.close()
+
+    return submit
+
+
+def completion(data: dict) -> Result:
+    (choice,) = data["choices"]
+    message = choice["message"]
+    answer = message.get("content")
+    reason = choice["finish_reason"]
+    tokens = (data.get("usage") or {}).get("completion_tokens")
+    if tokens is not None and (type(tokens) is not int or not 0 < tokens <= MAX_TOKENS):
+        raise ValueError
+    if answer is not None and not isinstance(answer, str):
+        raise ValueError
+    if message.get("refusal") or reason == "content_filter":
+        reason = "refusal"
+    if reason not in ("stop", "length", "refusal", "error"):
+        raise ValueError
+    status = (
+        "generated"
+        if tokens
+        or answer
+        or message.get("reasoning_content")
+        or message.get("reasoning")
+        else "unknown"
+    )
+    return Result(answer, tokens, reason, status)
+
+
+if __name__ == "__main__":
+    main()
