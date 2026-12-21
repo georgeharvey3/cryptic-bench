@@ -133,3 +133,63 @@ class ReportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             report.publish(self.root, [run])
         self.assertFalse(self.page.exists())
+
+
+class TechniqueReportTest(unittest.TestCase):
+    setUp = ReportTest.setUp
+    records = ReportTest.records
+
+    def techniques(self, lists, labeller="claude-opus-5-5", **extra):
+        items = {
+            f"private-id-{i}": {
+                "techniques": {name: ["code"] for name in names},
+                "text": "private clue",
+                "answer": "SECRET",
+            }
+            for i, names in enumerate(lists)
+        }
+        data = {
+            "month": "2026-11",
+            "labeller": labeller,
+            "items": items,
+            "pending": [],
+            "flagged": [],
+            **extra,
+        }
+        path = self.root / "private/techniques.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(data))
+        return path
+
+    LISTS = (["anagram"], ["anagram", "charade"], ["charade"], ["hidden word"])
+
+    def test_accuracy_and_interval_for_each_technique(self):
+        alpha = self.records("Alpha", [1, 1, 0, 0])
+        beta = self.records("Beta", [1, None, 0, 0])
+        path = self.techniques(self.LISTS)
+        report.publish(self.root, [alpha, beta], path)
+        page = self.page.read_text()
+        self.assertIn("| Technique | Clues | Alpha | Beta |", page)
+        self.assertIn("| anagram | 2 | 100.0% (34.2–100.0) | — |", page)
+        self.assertIn("| charade | 2 | 50.0% (9.5–90.5) | — |", page)
+        self.assertIn("| hidden word | 1 | 0.0% (0.0–79.3) | — |", page)
+        self.assertIn("| spoonerism | 0 | — | — |", page)
+        self.assertNotRegex(page, "private|SECRET|claude")
+
+        coefficients = json.loads((path.parent / "regression.json").read_text())
+        self.assertEqual(coefficients.keys(), {"Alpha"})
+        alpha_fit = coefficients["Alpha"]["coefficients"]
+        self.assertGreater(alpha_fit["anagram"], alpha_fit["hidden word"])
+        self.assertNotIn("spoonerism", alpha_fit)
+
+    def test_rejects_unreviewed_mismatched_or_same_family_labels(self):
+        alpha = self.records("Alpha", [1, 1, 0, 0])
+        for path in (
+            self.techniques(self.LISTS, flagged=["private-id-0"]),
+            self.techniques(self.LISTS, pending=["private-id-0"]),
+            self.techniques(self.LISTS[:3]),
+            self.techniques(self.LISTS, labeller="alpha-2"),
+        ):
+            with self.assertRaises(ValueError):
+                report.publish(self.root, [alpha], path)
+        self.assertFalse(self.page.exists())

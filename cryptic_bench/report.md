@@ -6,7 +6,7 @@
 
 > Each score covers one unaided attempt per clue. Months differ in difficulty. Prior exposure to published clues is unknown.
 
-## Monthly set
+{techniques}## Monthly set
 
 The original Guardian publication date in Europe/London determines the month.
 The set includes all independent clues from the standard Cryptic series.

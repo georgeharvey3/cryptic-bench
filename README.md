@@ -238,6 +238,42 @@ The command scores a recovered response once. Only a proven zero-token failure p
 Other failures score zero. After a second zero-token failure on the same clue, the run pauses.
 Check the GPU before you resume. If no request is pending, omit `--gpu-log`.
 
+## Assign techniques
+
+After approval of the frozen set, assign a technique list to each clue.
+Sign in to Claude Code first. The labeller uses `claude -p` with your subscription.
+
+```sh
+python3 -m cryptic_bench.techniques --month YYYY-MM
+```
+
+The command reads the Fifteensquared post for each puzzle. It obeys `robots.txt` and waits 20 seconds between requests.
+It saves each post in the private `fifteensquared/` directory beside `frozen.json`.
+A second run uses the saved posts.
+
+The command writes the private file `techniques.json` beside `frozen.json`.
+To use a different Claude model, add `--labeller-model MODEL`. To skip the labeller, add `--no-labeller`.
+Before the first use of a labeller model, the command compares it with Fifteensquared on 100 clues.
+The result goes to `labeller-calibration.json` in the private data directory.
+
+Exit code 1 means that `pending` or `flagged` lists clues.
+A pending clue has no Fifteensquared parse and no labeller result. Run the command again with the labeller.
+
+For each flagged clue, compare `sources` with the clue and answer.
+Set `override` to the correct list of techniques. Use only names from the list below.
+Then run the command again. A change in the sources clears the override.
+
+`anagram`, `charade`, `container`, `deletion`, `reversal`, `hidden word`, `homophone`, `initial letters`, `alternate letters`, `double definition`, `cryptic definition`, `&lit`, `spoonerism`, `other`
+
+To add the technique table to the report, supply the file.
+
+```sh
+python3 -m cryptic_bench.report "$run_directory" --techniques /private/techniques.json
+```
+
+The command writes the private file `regression.json` beside `techniques.json`.
+It gives the logistic regression coefficients for each complete run.
+
 ## Publish a monthly report
 
 From the repository root, supply one private run directory per model for the same frozen monthly set.
