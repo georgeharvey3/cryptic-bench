@@ -51,3 +51,7 @@ REVIEW_REQUIRED = "Repeat clue review"
 INVALID_SOURCE = "Enter correction URL"
 LATE_CORRECTION = ("CLUE_ID", "URL", "CORRECTION")
 INVALID_CORRECTION = "Check clue and correction"
+
+INVALID_RESUME = "Check run ID, snapshot and request history"
+INVALID_LOG = "Check GPU log for the pending request"
+PAUSED = "Run paused after repeated zero-token failures"

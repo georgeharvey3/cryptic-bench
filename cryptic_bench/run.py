@@ -1,3 +1,4 @@
+import fcntl
 import json
 import re
 import subprocess
@@ -6,8 +7,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 from uuid import uuid4
+
+from . import copy
 
 
 class Setup(TypedDict):
@@ -37,6 +40,7 @@ class Result:
     stop_reason: str
     generation_status: str = "generated"
     error: str | None = None
+    proof: dict[str, object] | None = None
 
 
 SYSTEM = (
@@ -91,19 +95,29 @@ def load_frozen(path: Path) -> tuple[str, tuple[Clue, ...]]:
     return month, clues
 
 
+Submit = Callable[[str, list[dict[str, str]]], Result]
+Recover = Callable[[str], Result]
+
+
 def run(
     root: Path,
     month: str,
     clues: tuple[Clue, ...],
     setup: Setup,
-    submit: Callable[[str, list[dict[str, str]]], Result],
+    submit: Submit,
+    *,
+    resume: str | None = None,
+    recover: Recover | None = None,
 ) -> dict[str, str | float]:
     if not clues or len({clue.clue_id for clue in clues}) != len(clues):
         raise ValueError("Expected a nonempty set of unique clue IDs")
     setup = setup.copy()
-    run_id = uuid4().hex
+    if resume is not None and not re.fullmatch("[0-9a-f]{32}", resume):
+        raise ValueError(copy.INVALID_RESUME)
+    run_id = resume or uuid4().hex
     directory = root / "runs" / run_id
-    directory.mkdir(mode=0o700, parents=True)
+    if resume is None:
+        directory.mkdir(mode=0o700, parents=True)
     snapshot: dict[str, object] = {
         "run_id": run_id,
         "month": month,
@@ -113,37 +127,143 @@ def run(
             ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True
         ).strip(),
     }
-    save(directory / "snapshot.json", snapshot)
+    path = directory / "snapshot.json"
     requests = directory / "requests"
-    requests.mkdir()
-    correct = 0
-    for clue in clues:
-        request_id = uuid4().hex
-        path = requests / f"{request_id}.json"
-        record: dict[str, object] = {
-            "request_id": request_id,
-            "run_id": run_id,
-            "model": setup["model"],
-            "clue_id": clue.clue_id,
-            "start_time": datetime.now(UTC).isoformat(),
-        }
-        save(path, record)
-        result = submit(request_id, messages(clue))
-        score = score_answer(result, clue.answer)
-        record.update(
-            end_time=datetime.now(UTC).isoformat(),
-            generation_status=result.generation_status,
-            token_count=result.token_count,
-            stop_reason=result.stop_reason,
-            error=result.error,
-            final_answer=result.final_answer,
-            score=score,
+    if resume is None:
+        requests.mkdir()
+        save(path, snapshot)
+    with path.open() as source:
+        fcntl.flock(source, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if json.dumps(json.load(source), sort_keys=True) != json.dumps(
+            snapshot, sort_keys=True
+        ):
+            raise ValueError(copy.INVALID_RESUME)
+        history = read_history(requests, snapshot, clues)
+        correct = sum(
+            attempt(
+                requests, snapshot, clue, history.get(clue.clue_id), submit, recover
+            )
+            for clue in clues
         )
-        save(path, record)
-        correct += score
     return {
         "run_id": run_id,
         "correct": correct,
         "total": len(clues),
         "percentage": 100 * correct / len(clues),
     }
+
+
+class Paused(Exception):
+    pass
+
+
+Record = dict[str, Any]
+
+
+def proves_zero(request_id: str, event: Record | None) -> bool:
+    if event is None or type(event.get("token_count")) is not int:
+        return False
+    return event == {
+        "request_id": request_id,
+        "failure": "not_generated",
+        "token_count": 0,
+    }
+
+
+def read_history(
+    requests: Path, snapshot: Record, clues: tuple[Clue, ...]
+) -> dict[str, Record]:
+    # Follow retry links, independent of file order and clock changes.
+    chains: dict[str, dict[str | None, Record]] = {c.clue_id: {} for c in clues}
+    for file in requests.iterdir():
+        if file.suffix != ".json":
+            continue
+        record = json.loads(file.read_text())
+        chain = chains[record["clue_id"]]
+        previous = record.get("retry_of")
+        if (
+            record["request_id"] != file.stem
+            or record["run_id"] != snapshot["run_id"]
+            or record["model"] != snapshot["setup"]["model"]
+            or previous in chain
+        ):
+            raise ValueError(copy.INVALID_RESUME)
+        chain[previous] = record
+
+    history = {}
+    for clue_id, chain in chains.items():
+        previous = None
+        while chain:
+            record = chain.pop(previous)
+            history[clue_id] = record
+            if "score" in record or "end_time" not in record:
+                if chain:
+                    raise ValueError(copy.INVALID_RESUME)
+                break
+            previous = record["request_id"]
+            if (
+                not proves_zero(previous, record["proof"])
+                or type(record["token_count"]) is not int
+                or record["generation_status"] != "not_generated"
+                or record["token_count"] != 0
+            ):
+                raise ValueError(copy.INVALID_RESUME)
+    return history
+
+
+def attempt(
+    requests: Path,
+    snapshot: Record,
+    clue: Clue,
+    record: Record | None,
+    submit: Submit,
+    recover: Recover | None,
+) -> int:
+    if record is not None:
+        if "score" in record:
+            return record["score"]
+        if "end_time" not in record:
+            if recover is None:
+                raise ValueError(copy.INVALID_LOG)
+            result = recover(record["request_id"])
+            finish(requests, record, result, clue)
+            if "score" in record:
+                return record["score"]
+            if "retry_of" in record:
+                raise Paused
+
+    request_id = uuid4().hex
+    new: Record = {
+        "request_id": request_id,
+        "run_id": snapshot["run_id"],
+        "model": snapshot["setup"]["model"],
+        "clue_id": clue.clue_id,
+        "start_time": datetime.now(UTC).isoformat(),
+    }
+    if record is not None:
+        new["retry_of"] = record["request_id"]
+    save(requests / f"{request_id}.json", new)
+    finish(requests, new, submit(request_id, messages(clue)), clue)
+    return new["score"]
+
+
+def finish(requests: Path, record: Record, result: Result, clue: Clue) -> None:
+    if result.generation_status == "not_generated":
+        if (
+            not proves_zero(record["request_id"], result.proof)
+            or type(result.token_count) is not int
+            or result.token_count != 0
+        ):
+            raise ValueError(copy.INVALID_LOG)
+        record["proof"] = result.proof
+    else:
+        record["score"] = score_answer(result, clue.answer)
+    record.update(
+        end_time=datetime.now(UTC).isoformat(),
+        generation_status=result.generation_status,
+        token_count=result.token_count,
+        stop_reason=result.stop_reason,
+        error=result.error,
+        final_answer=result.final_answer,
+    )
+    save(requests / f"{record['request_id']}.json", record)

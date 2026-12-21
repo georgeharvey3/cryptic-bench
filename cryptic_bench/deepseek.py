@@ -10,7 +10,7 @@ from typing import Literal, cast
 from urllib.parse import urlsplit
 
 from . import copy, sample
-from .run import Result, Setup, run
+from .run import Paused, Result, Setup, proves_zero, run
 
 MAX_TOKENS = 16384
 POLICY = {
@@ -88,7 +88,11 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--verified", action="store_true")
     mode.add_argument("--api-only", action="store_true")
+    parser.add_argument("--resume")
+    parser.add_argument("--gpu-log", type=Path)
     args = parser.parse_args()
+    if args.gpu_log and args.resume is None:
+        parser.error(copy.INVALID_RESUME)
     if args.api_only:
         if args.setup is not None:
             parser.error(copy.API_USAGE)
@@ -123,7 +127,21 @@ def main() -> None:
 
     root = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     try:
-        summary = run(root / "cryptic-bench", month, clues, setup, submit)
+        summary = run(
+            root / "cryptic-bench",
+            month,
+            clues,
+            setup,
+            submit,
+            resume=args.resume,
+            recover=lambda rid: logged_result(args.gpu_log, rid),
+        )
+    except InvalidLog:
+        parser.error(copy.INVALID_LOG)
+    except Paused:
+        parser.exit(1, copy.PAUSED + "\n")
+    except (ValueError, TypeError, KeyError, AttributeError):
+        parser.error(copy.INVALID_RESUME)
     except SubmissionError as exc:
         if args.api_only:
             parser.exit(
@@ -198,6 +216,34 @@ def gpu_client(setup: Deployment) -> Callable[[str, list[dict[str, str]]], Resul
             client.close()
 
     return submit
+
+
+class InvalidLog(Exception):
+    pass
+
+
+def logged_result(path: Path | None, request_id: str) -> Result:
+    if path is None:
+        raise InvalidLog
+    try:
+        with path.open() as stream:
+            events = (json.loads(line) for line in stream if line.strip())
+            (event,) = (e for e in events if e["request_id"] == request_id)
+        if event.keys() == {"request_id", "response"}:
+            return completion(event["response"])
+        if event.keys() != {"request_id", "failure", "token_count"}:
+            raise InvalidLog
+        status, count = event["failure"], event["token_count"]
+        if proves_zero(request_id, event):
+            return Result(None, 0, "error", status, "gpu_failure", proof=event)
+        if (status == "unknown" and count is None) or (
+            status == "generated"
+            and (count is None or (type(count) is int and 0 < count <= MAX_TOKENS))
+        ):
+            return Result(None, count, "error", status, "gpu_failure")
+    except (ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
+        raise InvalidLog from exc
+    raise InvalidLog
 
 
 def completion(data: dict) -> Result:
