@@ -19,7 +19,7 @@ Before its first use, the labeller labels the first 100 clues with a Fifteensqua
 The agreement for each technique goes to `labeller-calibration.json`. These labels do not enter the technique lists.
 
 If code checks and another source disagree, the clue keeps both labels and goes to operator review.
-A missed hidden word, acrostic or alternate-letter answer counts as a disagreement. A missed anagram does not, because the blog can describe a partial anagram.
+A missed hidden word, initial-letter answer or alternate-letter answer counts as a disagreement. A missed anagram does not, because the blog can describe a partial anagram.
 
-The Fifteensquared fetch obeys `robots.txt` and its crawl delay. The saved pages, technique lists and regression coefficients stay in private storage.
+The Fifteensquared fetch obeys `robots.txt`. It waits for the crawl delay or 20 seconds, whichever is longer. The saved pages, technique lists and regression coefficients stay in private storage.
 The public report shows only the clue count, accuracy and 95% Wilson interval for each technique and model.

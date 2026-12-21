@@ -141,21 +141,21 @@ def _answer_line(answer: str) -> re.Pattern[str]:
 def parse_post(page: str, clues: list[Clue]) -> dict[str, set[str]]:
     """Map the parse of each blogged clue to techniques. Skip unmatched clues."""
     post = Post(page)
+    post.blocks = [[" ".join(line.split()) for line in block] for block in post.blocks]
     found: dict[str, set[str]] = {}
     for clue in clues:
         pattern = _answer_line(clue.answer)
         for index, block in enumerate(post.blocks):
-            lines = [" ".join(line.split()) for line in block]
-            start = next((i for i, x in enumerate(lines) if pattern.match(x)), None)
+            start = next((i for i, x in enumerate(block) if pattern.match(x)), None)
             if start is None:
                 continue
-            text = lines[start:]
+            text = block[start:]
             for later, more in zip(
                 post.continued[index + 1 :], post.blocks[index + 1 :]
             ):
                 if not later:
                     break
-                text += [" ".join(line.split()) for line in more]
+                text += more
             explanation = " ".join(text)
             # Blogs copy the clue beside the parse. Its words are not the parse.
             surface = r"\W*".join(map(re.escape, re.findall(r"\w+", clue.text)))
@@ -170,8 +170,9 @@ AGENT = "cryptic-bench"
 SITE = "https://www.fifteensquared.net"
 ROBOTS_URL = SITE + "/robots.txt"
 SAMPLE = 100
-# Code checks cannot miss a full hidden word, acrostic or alternate-letter answer.
-COMPLETE = {"hidden word", "initial letters", "alternate letters"}
+MIN_DELAY = 20
+# Code checks find every full hidden word, initial-letter or alternate-letter answer.
+EXHAUSTIVE = {"hidden word", "initial letters", "alternate letters"}
 
 
 def search_url(number: str) -> str:
@@ -196,7 +197,7 @@ class Blog:
 
     def get(self, url: str) -> str:
         if self.requests and self.robots:
-            self.wait(self.robots.crawl_delay(AGENT) or 0)
+            self.wait(max(float(self.robots.crawl_delay(AGENT) or 0), MIN_DELAY))
         self.requests += 1
         return self.fetch(url)
 
@@ -215,25 +216,22 @@ class Blog:
             rf"^(?!.*\bprize\b).*\bguardian\b.*\b{number[:-3]},?{number[-3:]}\b",
             re.IGNORECASE,
         )
-        found = None
         for post in json.loads(self.get(url)):
             if title.search(unescape(post["title"]["rendered"])):
-                found = post
-                break
-        self.folder.mkdir(mode=0o700, exist_ok=True)
-        save(
-            path,
-            {
-                "search": url,
-                "post": found and found["link"],
-                "content": found and found["content"]["rendered"],
-            },
-        )
-        return found and found["content"]["rendered"]
+                content: str = post["content"]["rendered"]
+                self.folder.mkdir(mode=0o700, exist_ok=True)
+                save(path, {"search": url, "post": post["link"], "content": content})
+                return content
+        # Search again on the next run: the blog can post later.
+        return None
+
+
+def puzzle_number(clue: Clue) -> str:
+    return clue.clue_id.split("#")[0].rstrip("/").rsplit("/", 1)[-1]
 
 
 def disagree(code: set[str], other: set[str]) -> bool:
-    return bool(code - other or (other & COMPLETE) - code)
+    return bool(code - other or (other & EXHAUSTIVE) - code)
 
 
 def calibrate(
@@ -279,15 +277,14 @@ def assign_month(
     blogged: dict[str, set[str]] = {}
     by_puzzle: dict[str, list[Clue]] = {}
     for clue in clues:
-        number = clue.clue_id.split("#")[0].rstrip("/").rsplit("/", 1)[-1]
-        by_puzzle.setdefault(number, []).append(clue)
+        by_puzzle.setdefault(puzzle_number(clue), []).append(clue)
     for number, group in by_puzzle.items():
         if page := blog.post(number):
             blogged |= parse_post(page, group)
 
     def cached(clue: Clue) -> list[str] | None:
         sources = old.get(clue.clue_id, {}).get("sources", {})
-        return sources.get("model") if previous.get("labeller") == model else None
+        return sources.get("labeller") if previous.get("labeller") == model else None
 
     needed = [c for c in clues if c.clue_id not in blogged and cached(c) is None]
     if labeller and needed:
@@ -304,9 +301,9 @@ def assign_month(
             if clue.clue_id in blogged:
                 sources["fifteensquared"] = sorted(blogged[clue.clue_id])
             elif (labels := cached(clue)) is not None:
-                sources["model"] = labels
+                sources["labeller"] = labels
             elif labeller:
-                sources["model"] = sorted(labeller(clue) & set(TAXONOMY))
+                sources["labeller"] = sorted(labeller(clue) & set(TAXONOMY))
             items[clue.clue_id] = item(clue, sources, old.get(clue.clue_id, {}))
     finally:
         # Keep earlier work for the clues that a labeller failure left unvisited.
@@ -408,7 +405,7 @@ class ClaudeLabeller:
             ).stdout
         result = json.loads(output)
         if result.get("is_error"):
-            raise ValueError(copy.LABELLER_FAILED)
+            raise ValueError(copy.labeller_failed(result.get("result", "")))
         return set(result["structured_output"]["techniques"])
 
 
@@ -422,7 +419,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--month", required=True, metavar=copy.MONTH)
     labeller = parser.add_mutually_exclusive_group()
-    labeller.add_argument("--labeller-model", default="claude-opus-5-5")
+    labeller.add_argument(
+        "--labeller-model", default="claude-opus-5-5", metavar=copy.MODEL
+    )
     labeller.add_argument("--no-labeller", action="store_true")
     args = parser.parse_args()
     try:
@@ -433,7 +432,7 @@ def main() -> int:
             None if args.no_labeller else ClaudeLabeller(args.labeller_model),
         )
     except (subprocess.SubprocessError, KeyError) as exc:
-        parser.error(copy.LABELLER_FAILED + f": {exc}")
+        parser.error(copy.labeller_failed(str(exc)))
     except (OSError, ValueError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(counts))

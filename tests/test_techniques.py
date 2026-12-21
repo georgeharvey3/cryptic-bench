@@ -250,7 +250,7 @@ class AssignMonthTest(unittest.TestCase):
             {"container": ["fifteensquared"], "hidden word": ["code"]},
         )
         self.assertEqual(saved["flagged"], [hidden])
-        self.assertEqual(items[unblogged]["sources"], {"model": ["container"]})
+        self.assertEqual(items[unblogged]["sources"], {"labeller": ["container"]})
         self.assertEqual(
             items[clues[0]["clue_id"]]["sources"], {"fifteensquared": ["charade"]}
         )
@@ -264,9 +264,12 @@ class AssignMonthTest(unittest.TestCase):
 
         items[hidden]["override"] = ["hidden word"]
         (directory / "techniques.json").write_text(json.dumps(saved))
-        counts = assign_month(directory, self.fetcher({}), labeller, wait=waits.append)
+        misses = {ROBOTS_URL: ROBOTS, search_url("30101"): "[]"}
+        counts = assign_month(
+            directory, self.fetcher(misses), labeller, wait=waits.append
+        )
         self.assertEqual(counts, {"clues": 102, "pending": 0, "flagged": 0})
-        self.assertEqual(self.fetched, [])
+        self.assertEqual(self.fetched, [ROBOTS_URL, search_url("30101")])
         self.assertEqual(len(labeller.calls), 101)
         saved = json.loads((directory / "techniques.json").read_text())
         self.assertEqual(

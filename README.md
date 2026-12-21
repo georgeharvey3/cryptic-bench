@@ -247,9 +247,9 @@ Sign in to Claude Code first. The labeller uses `claude -p` with your subscripti
 python3 -m cryptic_bench.techniques --month YYYY-MM
 ```
 
-The command reads the Fifteensquared post for each puzzle. It obeys `robots.txt` and waits 20 seconds between requests.
+The command reads the Fifteensquared post for each puzzle. It obeys `robots.txt`. It waits for the crawl delay or 20 seconds between requests, whichever is longer.
 It saves each post in the private `fifteensquared/` directory beside `frozen.json`.
-A second run uses the saved posts.
+A second run uses the saved posts. It searches again for puzzles without a post.
 
 The command writes the private file `techniques.json` beside `frozen.json`.
 To use a different Claude model, add `--labeller-model MODEL`. To skip the labeller, add `--no-labeller`.

@@ -33,16 +33,15 @@ def scores(directory: Path, snapshot: dict) -> dict[str, int]:
     return found
 
 
-def result(directory: Path, snapshot: dict) -> str:
-    model = snapshot["setup"]["model"]
-    found, total = scores(directory, snapshot), len(snapshot["clues"])
+def result(model: str, found: dict[str, int], total: int) -> str:
     if len(found) == total:
         return copy.complete(model, sum(found.values()), total)
     return copy.progress(model, len(found), total)
 
 
 def family(model: str) -> str:
-    return re.split(r"[-_\s/]", model.strip(), maxsplit=1)[0].casefold()
+    name = model.strip().rsplit("/", 1)[-1]
+    return re.split(r"[-_\s]", name, maxsplit=1)[0].casefold()
 
 
 def wilson(correct: int, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -66,16 +65,17 @@ def solve(matrix: list[list[float]], vector: list[float]) -> list[float]:
     return [rows[r][size] / rows[r][r] for r in range(size)]
 
 
-def logistic(
-    features: list[list[float]], outcomes: list[int], penalty: float = 1.0
-) -> list[float]:
+PENALTY = 1.0
+
+
+def logistic(features: list[list[float]], outcomes: list[int]) -> list[float]:
     """Fit a ridge logistic regression by Newton steps. Index 0 is the intercept."""
     width = len(features[0])
     weights = [0.0] * width
     for _ in range(50):
-        gradient = [-penalty * w if j else 0.0 for j, w in enumerate(weights)]
+        gradient = [-PENALTY * w if j else 0.0 for j, w in enumerate(weights)]
         hessian = [
-            [penalty if i == j and i else 0.0 for j in range(width)]
+            [PENALTY if i == j and i else 0.0 for j in range(width)]
             for i in range(width)
         ]
         for row, outcome in zip(features, outcomes):
@@ -132,7 +132,7 @@ def technique_table(
             [found[c] for c in order],
         )
         fits[model] = {
-            "penalty": 1.0,
+            "penalty": PENALTY,
             "intercept": weights[0],
             "coefficients": dict(zip(used, weights[1:])),
         }
@@ -160,7 +160,7 @@ def publish(root: Path, runs: list[Path], techniques: Path | None = None) -> Pat
         if item["messages"] != messages(clue):
             raise ValueError(copy.INVALID_REPORT_SET)
     rows = {}
-    complete: dict[str, dict[str, int] | None] = {}
+    finished: dict[str, dict[str, int] | None] = {}
     for run, snapshot in zip(runs, snapshots):
         setup = snapshot["setup"]
         validate_settings(setup)
@@ -171,13 +171,13 @@ def publish(root: Path, runs: list[Path], techniques: Path | None = None) -> Pat
             or model in rows
         ):
             raise ValueError(copy.INVALID_REPORT_SET)
-        rows[model] = result(run, snapshot)
-        found = scores(run, snapshot)
-        complete[model] = found if len(found) == len(snapshot["clues"]) else None
+        found, total = scores(run, snapshot), len(snapshot["clues"])
+        rows[model] = result(model, found, total)
+        finished[model] = found if len(found) == total else None
     section = ""
     if techniques is not None:
         ids = {clue["clue_id"] for clue in first["clues"]}
-        section = technique_table(techniques, complete, ids)
+        section = technique_table(techniques, finished, ids)
     page = root / "reports" / f"{month}.md"
     readme = root / "README.md"
     original = readme.read_text()

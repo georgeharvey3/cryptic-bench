@@ -57,7 +57,12 @@ INVALID_LOG = "Check GPU log for the pending request"
 PAUSED = "Run paused after repeated zero-token failures"
 
 CALIBRATION_SAMPLE = "Fewer than 100 blogged clues for labeller calibration"
-LABELLER_FAILED = "Claude labeller failed"
+MODEL = "MODEL"
+
+
+def labeller_failed(detail: str) -> str:
+    return f"Claude labeller failed: {detail}"
+
 
 TECHNIQUES = "TECHNIQUES_JSON"
 INVALID_TECHNIQUES = "Review techniques for the frozen set"
@@ -84,9 +89,6 @@ def accuracy(share: float, low: float, high: float) -> str:
 def techniques_section(table: str) -> str:
     return (
         "## Techniques\n\n"
-        "Each clue has one or more techniques. Code checks, the Fifteensquared blog "
-        "and a language model from an unscored family assign them. "
-        "The operator reviews disagreements.\n"
-        "Each cell gives the accuracy and its 95% Wilson interval. "
-        "Incomplete runs show —.\n\n" + table + "\n\n"
+        "Accuracy and 95% Wilson interval for each technique. "
+        f"{NO_VALUE} marks an incomplete run or no clues.\n\n" + table + "\n\n"
     )
