@@ -297,3 +297,21 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(result.gaps, {url: "incomplete_puzzle"})
         result = collect(self.root, now=NOW, fetch=None, saved_pages={url: original})
         result.require_complete()
+
+    def test_checked_page_can_pass_missing_source_fields_to_review(self) -> None:
+        url = BASE + "3"
+        entries: list[dict[str, object]] = [
+            ENTRY,
+            {"id": "2-down", "clue": "Drink (3)"},
+        ]
+        for data, ready in [(entries, True), ([ENTRY, ENTRY], False)]:
+            with self.subTest(data=data):
+                result = collect(
+                    self.root,
+                    now=NOW,
+                    fetch=self.pages.__getitem__,
+                    checked_pages={url: puzzle(3, "2026-04-03T12:00:00Z", data)},
+                )
+                self.assertEqual(result.ready_for_review, ready)
+                if ready:
+                    self.assertEqual(result.puzzles[url]["entries"], entries)
