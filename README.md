@@ -73,3 +73,35 @@ If you set `XDG_DATA_HOME`, it replaces `~/.local/share`.
 The file `snapshot.json` contains the frozen clues, answers, prompts, Git revision and setup.
 The directory `requests/` contains one JSON file per request.
 Keep both outside Git.
+
+## Review clue eligibility
+
+If collection stops for a missing answer or length, compare the standard and accessible Guardian pages.
+If the saved page contains all entries, send the problem to review with this command.
+
+```sh
+python3 -m cryptic_bench.collect --month YYYY-MM --checked-page "$url" "$file"
+```
+
+This option permits missing answers and lengths on that page only.
+After collection ends, run the review.
+
+```sh
+python3 -m cryptic_bench.review --month YYYY-MM
+```
+
+Open the private file `review.json` beside `collection.json`.
+Under `items`, each key contains the standard URL and the lead entry ID.
+The `accessible` field links to the accessible page.
+
+1. Read each clue, including clues without flags. Look for references, split answers and special instructions.
+2. Check the entries in Guardian order. Compare the full answer and each word length with both pages.
+   For answers without word separators, the script checks the total and each entry length. You must check the word boundaries.
+3. For extraction errors, edit `corrections` by entry ID. For example, use `{"1-across":{"clue":"Cold (3,5)","solution":"ICECREAM","length":8}}`.
+4. For a standalone clue, set `decision` to `keep`. Keep independent clues that other clues reference.
+5. For a dependency or a confirmed source error, set `decision` to `exclude` and give a `reason`.
+6. Save the file and run the review again. Edit only `decision`, `reason` and `corrections`. A change to the collected entries or instructions resets the affected decisions and corrections.
+
+Exit code 1 means that `pending` lists unresolved clues. Exit code 0 means that review is complete.
+Inspect `clues` and `exclusions`. Only the lead clue counts for a split answer.
+For identical clues and lengths, the earliest copy counts. If answers conflict, the review excludes all copies.

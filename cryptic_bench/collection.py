@@ -55,7 +55,7 @@ class Gap(Exception):
 
 
 def _extract(
-    record: dict[str, Any], url: str, html: str, start: date, end: date
+    record: dict[str, Any], url: str, html: str, start: date, end: date, checked: bool
 ) -> None:
     record.pop("entries", None)
     try:
@@ -66,7 +66,7 @@ def _extract(
         if not start <= published < end:
             record["result"] = "outside_month"
             return
-        validate_entries(puzzle.data["entries"])
+        validate_entries(puzzle.data["entries"], checked=checked)
         record.update(
             result="collected",
             entries=puzzle.data["entries"],
@@ -82,6 +82,7 @@ def _scan(
     end: date,
     fetch: Callable[[str], str] | None,
     saved: dict[str, str],
+    checked: set[str],
 ) -> None:
     def read(url: str) -> str:
         if url in saved:
@@ -98,7 +99,7 @@ def _scan(
     def read_puzzle(link: str) -> date:
         record = result.puzzles[link]
         if record["result"] not in ("collected", "outside_month") or link in saved:
-            _extract(record, link, read(link), start, end)
+            _extract(record, link, read(link), start, end, link in checked)
             result.gaps.pop(link, None)
         return date.fromisoformat(record["published"])
 
@@ -159,6 +160,7 @@ def collect(
     fetch: Callable[[str], str] | None,
     resume: str | None = None,
     saved_pages: dict[str, str] | None = None,
+    checked_pages: dict[str, str] | None = None,
     no_puzzle: dict[str, str] | None = None,
 ) -> Collection:
     end = now.astimezone(LONDON).date().replace(day=1)
@@ -177,7 +179,8 @@ def collect(
 
     result.coverage_complete = False
     try:
-        _scan(result, start, end, fetch, dict(saved_pages or {}))
+        checked = checked_pages or {}
+        _scan(result, start, end, fetch, (saved_pages or {}) | checked, set(checked))
     except Gap as gap:
         result.gaps[gap.url] = gap.reason
         if gap.url in result.puzzles:
