@@ -4,6 +4,10 @@ Cryptic Bench will compare how often language models solve cryptic crossword clu
 
 Each month, every model will receive the same set of clues. The benchmark will report the percentage of clues each model solves correctly.
 
+## Monthly reports
+
+<!-- monthly reports -->
+
 ## Collect the previous month
 
 Use Python 3.12 with the Europe/London time zone data. Run this command from the repository root.
@@ -73,3 +77,17 @@ If you set `XDG_DATA_HOME`, it replaces `~/.local/share`.
 The file `snapshot.json` contains the frozen clues, answers, prompts, Git revision and setup.
 The directory `requests/` contains one JSON file per request.
 Keep both outside Git.
+
+## Publish a monthly report
+
+From the repository root, supply one private run directory per model for the same frozen monthly set.
+
+```sh
+python3 -m cryptic_bench.report "$run_directory"
+```
+
+The command reads the run snapshot and request history locally.
+It writes `reports/YYYY-MM.md` and adds a link under [Monthly reports](#monthly-reports).
+After a run resumes, repeat the command with all model directories for that month.
+The command replaces the entire monthly report.
+Review the report and README before you commit them.
