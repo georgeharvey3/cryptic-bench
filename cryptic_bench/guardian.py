@@ -63,7 +63,7 @@ class Crossword(HTMLParser):
         return datetime.fromtimestamp(timestamp / 1000, LONDON).date()
 
 
-def validate_entries(entries: list[dict[str, Any]]) -> None:
+def validate_entries(entries: list[dict[str, Any]], *, checked: bool = False) -> None:
     if not isinstance(entries, list) or not entries:
         raise ValueError
     ids: set[str] = set()
@@ -74,10 +74,10 @@ def validate_entries(entries: list[dict[str, Any]]) -> None:
         if not re.fullmatch(r"[1-9][0-9]*-(across|down)", key) or key in ids:
             raise ValueError
         ids.add(key)
-        for field in ("clue", "solution"):
+        for field in ("clue",) if checked else ("clue", "solution"):
             if not isinstance(entry[field], str) or not entry[field].strip():
                 raise ValueError
-        if type(entry["length"]) is not int or entry["length"] <= 0:
+        if not checked and (type(entry["length"]) is not int or entry["length"] <= 0):
             raise ValueError
     for entry in entries:
         group = entry.get("group", [])

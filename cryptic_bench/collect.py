@@ -16,11 +16,15 @@ def download(url: str) -> str:
         return body.decode("utf-8")
 
 
-def main() -> int:
-    root = (
+def data_root() -> Path:
+    return (
         Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
         / "cryptic-bench"
     )
+
+
+def main() -> int:
+    root = data_root()
     parser = argparse.ArgumentParser()
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--month", metavar=copy.MONTH)
@@ -30,6 +34,9 @@ def main() -> int:
     parser.add_argument(
         "--no-puzzle", metavar=copy.DECISION, nargs=2, action="append", default=[]
     )
+    parser.add_argument(
+        "--checked-page", metavar=copy.PAGE, nargs=2, action="append", default=[]
+    )
     args = parser.parse_args()
     try:
         result = collect(
@@ -38,6 +45,9 @@ def main() -> int:
             fetch=None if args.offline else download,
             resume=args.month,
             saved_pages={url: Path(path).read_text() for url, path in args.import_page},
+            checked_pages={
+                url: Path(path).read_text() for url, path in args.checked_page
+            },
             no_puzzle=dict(args.no_puzzle),
         )
     except (OSError, ValueError) as exc:
