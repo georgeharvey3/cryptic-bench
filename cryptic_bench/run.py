@@ -4,9 +4,11 @@ import re
 import subprocess
 import unicodedata
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -108,7 +110,10 @@ def run(
     *,
     resume: str | None = None,
     recover: Recover | None = None,
+    concurrency: int = 1,
 ) -> dict[str, str | float]:
+    if not 1 <= concurrency <= MAX_CONCURRENCY:
+        raise ValueError(copy.INVALID_CONCURRENCY)
     if not clues or len({clue.clue_id for clue in clues}) != len(clues):
         raise ValueError("Expected a nonempty set of unique clue IDs")
     setup = setup.copy()
@@ -139,18 +144,20 @@ def run(
         ):
             raise ValueError(copy.INVALID_RESUME)
         history = read_history(requests, snapshot, clues)
-        correct = sum(
-            attempt(
-                requests, snapshot, clue, history.get(clue.clue_id), submit, recover
-            )
-            for clue in clues
-        )
+        recover_pending(requests, clues, history, recover)
+        scores = {c: r["score"] for c, r in history.items() if "score" in r}
+        waiting = [c for c in clues if c.clue_id not in scores]
+        scores |= submit_all(requests, snapshot, waiting, history, submit, concurrency)
+        correct = sum(scores.values())
     return {
         "run_id": run_id,
         "correct": correct,
         "total": len(clues),
         "percentage": 100 * correct / len(clues),
     }
+
+
+MAX_CONCURRENCY = 9
 
 
 class Paused(Exception):
@@ -211,40 +218,76 @@ def read_history(
     return history
 
 
-def attempt(
+def recover_pending(
+    requests: Path,
+    clues: tuple[Clue, ...],
+    history: dict[str, Record],
+    recover: Recover | None,
+) -> None:
+    """Finish every request that an interruption left without an end time."""
+    proven = False
+    for clue in clues:
+        record = history.get(clue.clue_id)
+        if record is None or "end_time" in record:
+            continue
+        if recover is None:
+            raise ValueError(copy.INVALID_LOG)
+        finish(requests, record, recover(record["request_id"]), clue)
+        proven |= "score" not in record
+    # A proven zero-token failure can mean a GPU fault. The operator checks first.
+    if proven:
+        raise Paused
+
+
+def submit_all(
     requests: Path,
     snapshot: Record,
-    clue: Clue,
-    record: Record | None,
+    clues: list[Clue],
+    history: dict[str, Record],
     submit: Submit,
-    recover: Recover | None,
-) -> int:
-    if record is not None:
-        if "score" in record:
-            return record["score"]
-        if "end_time" not in record:
-            if recover is None:
-                raise ValueError(copy.INVALID_LOG)
-            result = recover(record["request_id"])
-            finish(requests, record, result, clue)
-            if "score" in record:
-                return record["score"]
-            if "retry_of" in record:
-                raise Paused
+    concurrency: int,
+) -> dict[str, int]:
+    """Send one attempt per clue, with at most `concurrency` requests in flight."""
+    stop = Event()
+    scores: dict[str, int] = {}
 
-    request_id = uuid4().hex
-    new: Record = {
-        "request_id": request_id,
-        "run_id": snapshot["run_id"],
-        "model": snapshot["setup"]["model"],
-        "clue_id": clue.clue_id,
-        "start_time": datetime.now(UTC).isoformat(),
-    }
-    if record is not None:
-        new["retry_of"] = record["request_id"]
-    save(requests / f"{request_id}.json", new)
-    finish(requests, new, submit(request_id, messages(clue)), clue)
-    return new["score"]
+    def attempt(clue: Clue) -> None:
+        if stop.is_set():
+            return
+        previous = history.get(clue.clue_id)
+        request_id = uuid4().hex
+        record: Record = {
+            "request_id": request_id,
+            "run_id": snapshot["run_id"],
+            "model": snapshot["setup"]["model"],
+            "clue_id": clue.clue_id,
+            "start_time": datetime.now(UTC).isoformat(),
+        }
+        if previous is not None:
+            record["retry_of"] = previous["request_id"]
+        save(requests / f"{request_id}.json", record)
+        try:
+            finish(requests, record, submit(request_id, messages(clue)), clue)
+        except BaseException:
+            stop.set()
+            raise
+        if "score" not in record:
+            stop.set()
+            raise Paused
+        scores[clue.clue_id] = record["score"]
+
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        futures = [pool.submit(attempt, clue) for clue in clues]
+        try:
+            wait(futures)
+        except BaseException:
+            # Ctrl+C: let requests in flight finish, but send no new ones.
+            stop.set()
+            raise
+    for future in futures:
+        if error := future.exception():
+            raise error
+    return scores
 
 
 def finish(requests: Path, record: Record, result: Result, clue: Clue) -> None:

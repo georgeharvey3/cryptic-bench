@@ -54,7 +54,7 @@ The published lengths include parentheses and appear once after the clue.
 The first generated token starts the only attempt.
 After an interruption, the operator recovers any result from the GPU logs and scores it once.
 Only proof of zero generated tokens permits a retry. That failed request has no score.
-Repeated failures pause the run.
+A proven zero-token failure pauses the run until the operator checks the GPU.
 
 If generation started or the generation status is unknown, a failed request scores zero.
 Refusals, empty answers and token limits without a final answer also score zero.

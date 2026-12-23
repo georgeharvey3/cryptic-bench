@@ -19,5 +19,15 @@ If generation started or its status is unknown, score a failed request as zero. 
 If the log proves that generation never started, save the proof and leave the request unscored.
 Only this failure permits a retry.
 
-After a second consecutive failure with zero tokens, pause for the operator to check the GPU.
-This limit prevents repeated submissions during an outage.
+## Concurrent requests
+
+Updated for [issue #30](https://github.com/georgeharvey3/cryptic-bench/issues/30).
+A run sends up to 9 requests at the same time. The default is 8. The owner of the shared GPU node allows fewer than 10.
+
+Each request still has its own record, saved before submission. An interruption can leave several requests without an end time.
+Before it sends new requests, a resumed run recovers each of them from the GPU log.
+
+If the log proves a zero-token failure, the run saves the proof and pauses. It sends no new request.
+The operator checks the GPU, then resumes again. Only that resumption retries the failed clues.
+This rule replaces the earlier pause after two consecutive zero-token failures on one clue.
+It prevents repeated submissions during an outage, even with several requests in flight.
