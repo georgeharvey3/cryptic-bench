@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from . import copy, sample
 from .run import MAX_CONCURRENCY, Paused, Result, Setup, proves_zero, run
 
-MAX_TOKENS = 16384
+MAX_TOKENS = 65536
 POLICY = {
     "model": "DeepSeek-V4.1-Flash",
     "reasoning_effort": 75,

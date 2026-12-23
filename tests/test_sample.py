@@ -43,7 +43,7 @@ class SampleTest(unittest.TestCase):
                 ).strip(),
             )
             self.assertEqual(snapshot["setup"]["gpu"], "simulated")
-            self.assertEqual(snapshot["setup"]["max_tokens"], 16384)
+            self.assertEqual(snapshot["setup"]["max_tokens"], 65536)
             self.assertEqual(snapshot["clues"][0]["answer"], "ICE CREAM")
         self.assertEqual(len(ids), 2)
 
@@ -128,7 +128,7 @@ class SampleTest(unittest.TestCase):
             ("DOG", Result("CAT / DOG", 3, "stop"), 0),
             ("CAT", Result("CAT", 2, "refusal"), 0),
             ("CAT", Result("", 1, "stop"), 0),
-            ("CAT", Result(None, 16384, "length"), 0),
+            ("CAT", Result(None, 65536, "length"), 0),
             ("CAT", Result("ACT", 1, "stop"), 0),
             ("CAT", Result("CAT", None, "error", "unknown", "timeout"), 0),
         ]
