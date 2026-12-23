@@ -90,7 +90,7 @@ class ReportTest(unittest.TestCase):
             "Quantization",
             "none",
             "75/100",
-            "16384",
+            "65536",
             "1.0",
             "top_p",
             "0.95",

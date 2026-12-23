@@ -44,7 +44,7 @@ class DeepSeekTest(unittest.TestCase):
             "reasoning_effort": 75,
             "temperature": 1.0,
             "top_p": 0.95,
-            "max_tokens": 16384,
+            "max_tokens": 65536,
         }
         self.setup.write_text(json.dumps(self.metadata))
         self.status = 200
@@ -61,7 +61,7 @@ class DeepSeekTest(unittest.TestCase):
             },
             {
                 "choices": [{"message": {"content": None}, "finish_reason": "length"}],
-                "usage": {"completion_tokens": 16384},
+                "usage": {"completion_tokens": 65536},
             },
         ]
         test = self
@@ -165,7 +165,7 @@ class DeepSeekTest(unittest.TestCase):
                     "reasoning_effort": "high",
                     "temperature": 1.0,
                     "top_p": 0.95,
-                    "max_tokens": 16384,
+                    "max_tokens": 65536,
                 },
             )
             snapshot = request["snapshot"]
@@ -181,7 +181,7 @@ class DeepSeekTest(unittest.TestCase):
             self.assertNotIn("score", request["record"])
             record = json.loads(request["file"].read_text())
             self.assertEqual(record["score"], [1, 0][i])
-            self.assertEqual(record["token_count"], [10, 16384][i])
+            self.assertEqual(record["token_count"], [10, 65536][i])
             self.assertEqual(record["final_answer"], ["Café!", None][i])
             self.assertEqual(record["stop_reason"], ["stop", "length"][i])
         for path in self.runs.rglob("*.json"):
@@ -251,7 +251,7 @@ class DeepSeekTest(unittest.TestCase):
             self.assertEqual(setup[field], "unknown")
         for request in self.requests:
             self.assertEqual(request["body"]["model"], "DeepSeek-V4.1-Flash")
-            self.assertEqual(request["body"]["max_tokens"], 16384)
+            self.assertEqual(request["body"]["max_tokens"], 65536)
 
     def test_api_only_cannot_claim_verification(self) -> None:
         self.assertEqual(self.launch("--verified", "--api-only").returncode, 2)

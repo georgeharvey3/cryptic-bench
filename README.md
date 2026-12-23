@@ -186,7 +186,7 @@ Use a clean checkout so the Git revision identifies the benchmark code.
      "reasoning_effort": 75,
      "temperature": 1.0,
      "top_p": 0.95,
-     "max_tokens": 16384,
+     "max_tokens": 65536,
      "defaults": {}
    }
    ```

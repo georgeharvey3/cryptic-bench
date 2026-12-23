@@ -24,7 +24,7 @@ SETUP: Setup = {
     "reasoning_effort": 75,
     "temperature": 1.0,
     "top_p": 0.95,
-    "max_tokens": 16384,
+    "max_tokens": 65536,
 }
 
 
@@ -50,7 +50,7 @@ def main() -> None:
             Result("ICE CREAM", 3, "stop"),
             Result("TIN-CAN", 3, "stop"),
             Result("DOG", 1, "stop"),
-            Result(None, 16384, "length"),
+            Result(None, 65536, "length"),
         )
     )
     summary = run(
